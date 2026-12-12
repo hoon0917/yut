@@ -247,6 +247,8 @@ function receive(ns){
   render();
 }
 const PFX='yutnori-dsu-';
+const ICE={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}]}};
+
 const onlineSet=()=>new Set(isHost?[myId,...Object.keys(conns)]:onlineIds);
 function hostState(){return{type:'state',S,lobby:lobbyPlayers,on:[myId,...Object.keys(conns)]}}
 function broadcast(){if(!isHost)return;const m=hostState();Object.values(conns).forEach(c=>{try{if(c.open)c.send(m)}catch(e){}})}
@@ -357,10 +359,11 @@ const errMsg=e=>e.type==='peer-unavailable'?'그런 방이 없어요. 코드를 
 function randCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ';return Array.from({length:4},()=>A[Math.floor(Math.random()*A.length)]).join('')}
 function setRoom(c){code=c;history.replaceState(null,'','#'+c);$('#room').textContent='방 '+c}
 function makeHost(name,tries){
-  const c=randCode(),p=new Peer(PFX+c);
+  const c=randCode(),p=new Peer(PFX+c,ICE);
   p.on('open',id=>{peer=p;isHost=true;mode='online';myId=id;conns={};lobbyPlayers=[{id,name}];seenT=-1;S=null;setRoom(c);$('#create').disabled=false;receive({status:'lobby',host:id,seq:0})});
   p.on('connection',conn=>{
-    conn.on('open',()=>{conns[conn.peer]=conn;conn.send(hostState())});
+    toast('누군가 들어오는 중…');const ct=setTimeout(()=>{if(!conns[conn.peer])toast('친구가 들어오려 했지만 연결이 안 됐어요. 학교·회사 와이파이가 막고 있을 수 있어요')},15000);
+    conn.on('open',()=>{clearTimeout(ct);conns[conn.peer]=conn;conn.send(hostState())});
     conn.on('data',d=>{if(d&&typeof d==='object')apply(d,conn.peer)});
     const drop=()=>{if(!conns[conn.peer])return;delete conns[conn.peer];if(S&&S.status==='lobby'){lobbyPlayers=lobbyPlayers.filter(x=>x.id!==conn.peer);renderLobby()}else render();broadcast()};
     conn.on('close',drop);conn.on('error',drop);
@@ -370,11 +373,11 @@ function makeHost(name,tries){
 }
 function joinRoom(c,name){
   $('#join').disabled=true;toast('방에 연결하는 중…');
-  const p=new Peer();
+  const p=new Peer(ICE);
   p.on('open',id=>{
     peer=p;myId=id;mode='online';isHost=false;S=null;seenT=-1;
     const conn=p.connect(PFX+c,{reliable:true});hostConn=conn;
-    const t=setTimeout(()=>{if(!S){toast('방을 찾지 못했어요. 코드를 확인해 주세요');$('#join').disabled=false}},12000);
+    const t=setTimeout(()=>{if(!S){toast(conn.open?'방장의 응답이 없어요. 다시 참가해 보세요':'방장과 연결이 안 돼요. 코드를 확인하고, 안 되면 휴대폰 데이터 등 다른 인터넷으로 해 보세요');$('#join').disabled=false}},15000);
     conn.on('open',()=>{conn.send({t:'join',name});setRoom(c)});
     conn.on('data',m=>{if(m&&m.type==='state'&&m.S){clearTimeout(t);$('#join').disabled=false;lobbyPlayers=Array.isArray(m.lobby)?m.lobby:[];onlineIds=Array.isArray(m.on)?m.on:[];busy=false;receive(m.S)}});
     conn.on('close',()=>{if(hostConn===conn){toast('방장과 연결이 끊겼어요. 방장이 창을 닫았을 수 있어요');hostConn=null;render()}});
